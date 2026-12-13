@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Mobile WebVR Boxing</title>
+  <!-- A-Frame for 3D & Mobile Gyroscope VR -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <!-- MediaPipe Hands for Mobile Camera Hand Tracking -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; background: #111; color: white; }
+    #ui-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.85); z-index: 999;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 20px; box-sizing: border-box;
+    }
+    .panel {
+      background: #222; border: 2px solid #444; border-radius: 12px;
+      padding: 25px; max-width: 400px; width: 100%;
+    }
+    h1 { margin-top: 0; color: #ff4757; }
+    .setting-row { margin: 15px 0; text-align: left; }
+    label { display: block; margin-bottom: 5px; font-weight: bold; }
+    select, input[type="checkbox"] { font-size: 16px; padding: 8px; width: 100%; border-radius: 6px; }
+    button {
+      background: #ff4757; color: white; border: none; padding: 15px 30px;
+      font-size: 18px; font-weight: bold; border-radius: 8px; cursor: pointer;
+      width: 100%; margin-top: 15px;
+    }
+    button:hover { background: #ff6b81; }
+    #hud {
+      position: fixed; top: 10px; left: 10px; z-index: 500;
+      background: rgba(0,0,0,0.6); padding: 10px 15px; border-radius: 8px;
+      pointer-events: none; display: none;
+    }
+    /* Hidden video element for MediaPipe camera feed */
+    #webcam { display: none; }
+  </style>
+</head>
+<body>
+
+  <!-- SIMPLE MENU & SETTINGS -->
+  <div id="ui-overlay">
+    <div class="panel">
+      <h1>VR BOXING</h1>
+      <p>Put phone in a VR headset (Cardboard/Gear) and tap the VR icon in the bottom-right corner.</p>
+      
+      <div class="setting-row">
+        <label for="difficulty">Bot Aggression (Settings):</label>
+        <select id="difficulty">
+          <option value="2500">Easy (Slower intervals)</option>
+          <option value="1600" selected>Normal (Mixed pace)</option>
+          <option value="900">Hard (Fast & relentless)</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <label>
+          <input type="checkbox" id="enable-hands" checked style="width:auto;" />
+          Enable Camera Hand Tracking
+        </label>
+        <small style="color:#aaa;">Uses rear camera to track your real hands as gloves.</small>
+      </div>
+
+      <button id="start-btn">ENTER RING</button>
+    </div>
+  </div>
+
+  <!-- IN-GAME HUD -->
+  <div id="hud">
+    <div>Player HP: <span id="player-hp">100</span></div>
+    <div>Bot HP: <span id="bot-hp">100</span></div>
+    <div id="status-text" style="color:#ffa502; font-size:12px;">Move head to dodge!</div>
+  </div>
+
+  <video id="webcam" playsinline></video>
+
+  <!-- 3D VR SCENE (Head Tracking & Gyroscope enabled via look-controls) -->
+  <a-scene id="vr-scene" vr-mode-ui="enabled: true">
+    <!-- Lighting -->
+    <a-light type="ambient" color="#666"></a-light>
+    <a-light type="point" position="0 6 0" intensity="1.5" color="#fff"></a-light>
+    <a-sky color="#1e272e"></a-sky>
+
+    <!-- 3D MAP: BOXING RING -->
+    <a-entity id="arena">
+      <!-- Arena Floor -->
+      <a-plane rotation="-90 0 0" width="30" height="30" color="#2f3542"></a-plane>
+      <!-- Ring Canvas -->
+      <a-box position="0 0.5 0" width="6" height="1" depth="6" color="#dfe4ea"></a-box>
+      <!-- Corner Posts -->
+      <a-cylinder position="-2.9 1.75 -2.9" radius="0.12" height="2.5" color="#ff4757"></a-cylinder>
+      <a-cylinder position="2.9 1.75 -2.9" radius="0.12" height="2.5" color="#3742fa"></a-cylinder>
+      <a-cylinder position="-2.9 1.75 2.9" radius="0.12" height="2.5" color="#ffffff"></a-cylinder>
+      <a-cylinder position="2.9 1.75 2.9" radius="0.12" height="2.5" color="#ffffff"></a-cylinder>
+      <!-- Ring Ropes (Front & Sides) -->
+      <a-box position="0 1.4 -2.9" width="5.8" height="0.05" depth="0.05" color="#ff4757"></a-box>
+      <a-box position="0 1.9 -2.9" width="5.8" height="0.05" depth="0.05" color="#ffffff"></a-box>
+      <a-box position="0 2.4 -2.9" width="5.8" height="0.05" depth="0.05" color="#3742fa"></a-box>
+      
+      <a-box position="-2.9 1.9 0" width="0.05" height="0.05" depth="5.8" color="#ffffff"></a-box>
+      <a-box position="2.9 1.9 0" width="0.05" height="0.05" depth="5.8" color="#ffffff"></a-box>
+    </a-entity>
+
+    <!-- PLAYER CAMERA RIG (Gyroscope + Head Tracking) -->
+    <a-entity id="player-rig" position="0 1 1.5">
+      <a-camera id="player-head" look-controls="magicWindowTrackingEnabled: true">
+        <!-- In-VR Floating Health Bar -->
+        <a-text id="vr-hud" value="HP: 100 | BOT: 100" position="0 0.45 -1" align="center" width="1.5" color="#ffa502"></a-text>
+        
+        <!-- Player Hands / Gloves (Controlled by Camera Hand Tracking) -->
+        <a-sphere id="left-glove" position="-0.35 -0.3 -0.6" radius="0.12" color="#2ed573"></a-sphere>
+        <a-sphere id="right-glove" position="0.35 -0.3 -0.6" radius="0.12" color="#2ed573"></a-sphere>
+      </a-camera>
+    </a-entity>
+
+    <!-- HUMAN BOT OPPONENT -->
+    <a-entity id="bot" position="0 1 -0.8">
+      <!-- Torso -->
+      <a-box position="0 1.1 0" width="0.6" height="0.8" depth="0.35" color="#ff4757"></a-box>
+      <!-- Head -->
+      <a-sphere id="bot-head" position="0 1.75 0" radius="0.22" color="#f1c40f"></a-sphere>
+      <!-- Legs -->
+      <a-cylinder position="-0.18 0.35 0" radius="0.1" height="0.7" color="#2f3542"></a-cylinder>
+      <a-cylinder position="0.18 0.35 0" radius="0.1" height="0.7" color="#2f3542"></a-cylinder>
+      
+      <!-- Bot Left Arm & Glove -->
+      <a-entity id="bot-left-arm" position="-0.4 1.35 0.1">
+        <a-sphere id="bot-left-fist" position="0 0 0.25" radius="0.14" color="#c0392b"></a-sphere>
+      </a-entity>
+
+      <!-- Bot Right Arm & Glove -->
+      <a-entity id="bot-right-arm" position="0.4 1.35 0.1">
+        <a-sphere id="bot-right-fist" position="0 0 0.25" radius="0.14" color="#c0392b"></a-sphere>
+      </a-entity>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    // Game State
+    let gameActive = false;
+    let playerHP = 100;
+    let botHP = 100;
+    let attackInterval = 1600;
+    let isPunching = false;
+
+    const startBtn = document.getElementById('start-btn');
+    const uiOverlay = document.getElementById('ui-overlay');
+    const hud = document.getElementById('hud');
+    const vrHud = document.getElementById('vr-hud');
+    const statusText = document.getElementById('status-text');
+
+    const botLeftFist = document.getElementById('bot-left-fist');
+    const botRightFist = document.getElementById('bot-right-fist');
+    const leftGlove = document.getElementById('left-glove');
+    const rightGlove = document.getElementById('right-glove');
+    const playerHead = document.getElementById('player-head');
+    const botHead = document.getElementById('bot-head');
+
+    // Start Game from Menu
+    startBtn.addEventListener('click', async () => {
+      // Request iOS 13+ Gyroscope permission if needed
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try { await DeviceOrientationEvent.requestPermission(); } catch (e) { console.warn(e); }
+      }
+
+      attackInterval = parseInt(document.getElementById('difficulty').value, 10);
+      const useHands = document.getElementById('enable-hands').checked;
+
+      uiOverlay.style.display = 'none';
+      hud.style.display = 'block';
+      gameActive = true;
+
+      if (useHands) {
+        initHandTracking();
+      }
+      startBotAI();
+    });
+
+    // Update Health UI
+    function updateHUD(msg) {
+      document.getElementById('player-hp').innerText = Math.max(0, playerHP);
+      document.getElementById('bot-hp').innerText = Math.max(0, botHP);
+      vrHud.setAttribute('value', `HP: ${Math.max(0, playerHP)} | BOT: ${Math.max(0, botHP)}`);
+      if (msg) statusText.innerText = msg;
+
+      if (playerHP <= 0 || botHP <= 0) {
+        gameActive = false;
+        const result = playerHP <= 0 ? "YOU WERE KNOCKED OUT!" : "YOU WIN!";
+        vrHud.setAttribute('value', result);
+        setTimeout(() => location.reload(), 3000);
+      }
+    }
+
+    // BOT AI: Randomly Fast or Slow Punches
+    function startBotAI() {
+      setInterval(() => {
+        if (!gameActive || isPunching) return;
+        isPunching = true;
+
+        // Pick Left or Right hand randomly
+        const isLeft = Math.random() > 0.5;
+        const fist = isLeft ? botLeftFist : botRightFist;
+
+        // RANDOM PUNCH SPEED: Fast jab (150ms - 250ms) vs Slow heavy hook (650ms - 950ms)
+        const isFastPunch = Math.random() > 0.45;
+        const punchDuration = isFastPunch 
+          ? Math.floor(Math.random() * 100) + 150   // Fast!
+          : Math.floor(Math.random() * 300) + 650;  // Slow!
+
+        updateHUD(isFastPunch ? "FAST JAB INCOMING!" : "SLOW HEAVY PUNCH!");
+
+        // Animate punch forward toward player
+        fist.setAttribute('animation', {
+          property: 'position',
+          to: `0 0.15 1.8`,
+          dur: punchDuration,
+          easing: isFastPunch ? 'easeOutQuad' : 'easeInOutSine'
+        });
+
+        // Check Hit/Dodge at peak of punch
+        setTimeout(() => {
+          if (!gameActive) return;
+
+          // Check player head rotation/tilt (Gyroscope dodge check)
+          const headRot = playerHead.getAttribute('rotation');
+          const dodged = Math.abs(headRot.z) > 15 || Math.abs(headRot.y) > 25;
+
+          if (dodged) {
+            updateHUD("DODGED!");
+          } else {
+            const damage = isFastPunch ? 8 : 20; // Slow punches hit harder!
+            playerHP -= damage;
+            updateHUD(`HIT! -${damage} HP`);
+          }
+
+          // Retract fist back to guard
+          fist.setAttribute('animation', {
+            property: 'position',
+            to: `0 0 0.25`,
+            dur: 350,
+            easing: 'easeOutQuad'
+          });
+
+          setTimeout(() => { isPunching = false; }, 350);
+        }, punchDuration);
+
+      }, attackInterval);
+    }
+
+    // CAMERA HAND TRACKING (MediaPipe)
+    function initHandTracking() {
+      const videoElement = document.getElementById('webcam');
+      const hands = new Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+      });
+
+      hands.setOptions({
+        maxNumHands: 2,
+        modelComplexity: 0, // 0 = fastest for mobile phones
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      });
+
+      hands.onResults((results) => {
+        if (!results.multiHandLandmarks) return;
+
+        results.multiHandLandmarks.forEach((landmarks, index) => {
+          // Landmark 9 is the center of the palm/knuckles
+          const palm = landmarks[9];
+          // Map normalized camera coordinates (0..1) to 3D space in front of camera
+          const x = (0.5 - palm.x) * 1.4;
+          const y = (0.5 - palm.y) * 1.0 - 0.1;
+          // Estimate punch depth using hand size (distance between wrist 0 and middle finger 9)
+          const wrist = landmarks[0];
+          const handSize = Math.hypot(palm.x - wrist.x, palm.y - wrist.y);
+          const z = -0.4 - (handSize * 2.5); // Pushing hand forward extends glove in Z
+
+          const glove = index === 0 ? rightGlove : leftGlove;
+          glove.setAttribute('position', `${x} ${y} ${z}`);
+
+          // Check if player punched the Bot's head
+          if (z < -1.1 && Math.abs(x) < 0.35 && gameActive) {
+            botHP -= 2;
+            botHead.setAttribute('color', '#ff0000');
+            setTimeout(() => botHead.setAttribute('color', '#f1c40f'), 150);
+            updateHUD("NICE HIT!");
+          }
+        });
+      });
+
+      // Use rear-facing camera ('environment') so headset doesn't block it
+      const camera = new Camera(videoElement, {
+        onFrame: async () => { await hands.send({ image: videoElement }); },
+        facingMode: 'environment',
+        width: 320,
+        height: 240
+      });
+      camera.start().catch(() => {
+        statusText.innerText = "Camera blocked/unavailable. Head dodge still active!";
+      });
+    }
+  </script>
+</body>
+</html>
