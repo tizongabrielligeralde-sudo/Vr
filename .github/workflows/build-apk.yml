@@ -18,14 +18,20 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
       - name: Build Debug APK
         run: |
+          if [ ! -f "./gradlew" ]; then
+            gradle wrapper --gradle-version 9.0.0 --distribution-type bin
+          fi
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7
         with:
           name: bonelab-mobile-vr-apk
           path: app/build/outputs/apk/debug/*.apk
- 
+          if-no-files-found: error
