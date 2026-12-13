@@ -1,0 +1,14 @@
+bonelab-mobile-vr/
+├── .github/
+│   └── workflows/
+│       └── build-apk.yml          # Automatically builds your .apk on GitHub
+├── app/
+│   ├── build.gradle               # Android app config & dependencies
+│   └── src/main/
+│       ├── AndroidManifest.xml    # Camera, gyroscope, fullscreen landscape permissions
+│       └── java/com/vr/bonelab/
+│           ├── MainActivity.java          # Gyroscope sensors, camera hand-tracking bridge & menu
+│           ├── VRRenderer.java            # Dual-eye VR lens split-screen & 3D sandbox renderer
+│           └── PhysicsSandboxEngine.java  # Spring-physics hands, props & fast/slow enemy bot AI
+├── build.gradle
+└── settings.gradle
