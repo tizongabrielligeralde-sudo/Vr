@@ -24,9 +24,6 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          if [ ! -f "./gradlew" ]; then
-            gradle wrapper --gradle-version 9.0.0 --distribution-type bin
-          fi
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
